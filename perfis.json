@@ -1,0 +1,146 @@
+{
+  "geral": {
+    "pasta_downloads": "downloads",
+    "pasta_entrada": "entrada",
+    "pasta_convertidos": "convertidos",
+    "pasta_logs": "_tecnico/logs",
+    "usar_aceleracao_gpu_nvenc": true,
+    "usar_aria2_se_disponivel": true,
+    "conexoes_aria2": 8,
+    "embutir_capa_e_metadados": true,
+    "idiomas_legendas": ["pt", "pt-BR", "en"],
+    "pasta_spotify": "downloads/Spotify",
+    "spotify_pular_ja_baixadas": true
+  },
+  "perfis_download": [
+    {
+      "id": "melhor_mp4",
+      "nome": "Melhor qualidade disponível (MP4 - até 4K)",
+      "tipo": "video",
+      "formato_ytdlp": "bestvideo+bestaudio/best",
+      "container_saida": "mp4",
+      "reencodar_para_mp4_compativel": false
+    },
+    {
+      "id": "1080p_mp4",
+      "nome": "Full HD 1080p (MP4)",
+      "tipo": "video",
+      "formato_ytdlp": "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+      "container_saida": "mp4",
+      "reencodar_para_mp4_compativel": false
+    },
+    {
+      "id": "720p_mp4",
+      "nome": "HD 720p (MP4)",
+      "tipo": "video",
+      "formato_ytdlp": "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+      "container_saida": "mp4",
+      "reencodar_para_mp4_compativel": false
+    },
+    {
+      "id": "audio_mp3_320",
+      "nome": "Apenas Áudio - MP3 (320 kbps)",
+      "tipo": "audio",
+      "formato_ytdlp": "bestaudio/best",
+      "codec_audio": "mp3",
+      "qualidade_audio": "320"
+    },
+    {
+      "id": "audio_m4a",
+      "nome": "Apenas Áudio - M4A (AAC Alta Qualidade)",
+      "tipo": "audio",
+      "formato_ytdlp": "bestaudio/best",
+      "codec_audio": "m4a",
+      "qualidade_audio": "0"
+    },
+    {
+      "id": "audio_wav",
+      "nome": "Apenas Áudio - WAV (Sem compressão)",
+      "tipo": "audio",
+      "formato_ytdlp": "bestaudio/best",
+      "codec_audio": "wav",
+      "qualidade_audio": "0"
+    }
+  ],
+  "perfis_conversao": [
+    {
+      "id": "mp4_universal",
+      "nome": "MP4 (Compatível universal - H.264/AAC)",
+      "extensao": "mp4",
+      "tipo": "video",
+      "permite_copia_rapida": true,
+      "codec_video_cpu": "libx264",
+      "codec_video_gpu": "h264_nvenc",
+      "crf_ou_cq": "20",
+      "codec_audio": "aac",
+      "bitrate_audio": "192k",
+      "extras": ["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    },
+    {
+      "id": "mkv_copia",
+      "nome": "MKV (Cópia direta sem perda de qualidade)",
+      "extensao": "mkv",
+      "tipo": "video",
+      "permite_copia_rapida": true,
+      "padrao_copia_rapida": true,
+      "codec_video_cpu": "libx264",
+      "codec_video_gpu": "h264_nvenc",
+      "crf_ou_cq": "18",
+      "codec_audio": "aac",
+      "bitrate_audio": "256k",
+      "extras": []
+    },
+    {
+      "id": "webm",
+      "nome": "WEBM (VP9 + Opus para Web)",
+      "extensao": "webm",
+      "tipo": "video",
+      "permite_copia_rapida": false,
+      "codec_video_cpu": "libvpx-vp9",
+      "codec_video_gpu": null,
+      "crf_ou_cq": "30",
+      "codec_audio": "libopus",
+      "bitrate_audio": "128k",
+      "extras": ["-b:v", "0"]
+    },
+    {
+      "id": "mp3",
+      "nome": "MP3 (Áudio 320 kbps)",
+      "extensao": "mp3",
+      "tipo": "audio",
+      "permite_copia_rapida": false,
+      "codec_audio": "libmp3lame",
+      "bitrate_audio": "320k",
+      "extras": ["-vn"]
+    },
+    {
+      "id": "wav",
+      "nome": "WAV (Áudio sem perda PCM 16-bit)",
+      "extensao": "wav",
+      "tipo": "audio",
+      "permite_copia_rapida": false,
+      "codec_audio": "pcm_s16le",
+      "bitrate_audio": null,
+      "extras": ["-vn"]
+    },
+    {
+      "id": "flac",
+      "nome": "FLAC (Áudio sem perda compactado)",
+      "extensao": "flac",
+      "tipo": "audio",
+      "permite_copia_rapida": false,
+      "codec_audio": "flac",
+      "bitrate_audio": null,
+      "extras": ["-vn"]
+    },
+    {
+      "id": "gif",
+      "nome": "GIF Animado (Otimizado com paleta de cores)",
+      "extensao": "gif",
+      "tipo": "gif",
+      "permite_copia_rapida": false,
+      "fps": 12,
+      "largura_max": 640
+    }
+  ]
+}

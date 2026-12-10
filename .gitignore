@@ -1,0 +1,24 @@
+# Ambiente virtual e caches Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Credenciais pessoais e segredos (NUNCA subir para o GitHub!)
+spotify_credenciais.json
+*.env
+.env
+
+# Pastas de mídia do usuário e arquivos gerados localmente
+downloads/
+entrada/
+convertidos/
+_tecnico/
+
+# Executáveis compilados localmente
+*.exe
+*.zip
+*.spec
+build/
+dist/
