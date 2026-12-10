@@ -22,3 +22,8 @@ _tecnico/
 *.spec
 build/
 dist/
+
+# Arquivos internos/auxiliares locais (não necessários no repositório)
+GEMINI.md
+CLAUDE.md
+assets/icone.png
