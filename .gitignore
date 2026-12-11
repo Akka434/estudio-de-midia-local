@@ -5,8 +5,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Credenciais pessoais e segredos (NUNCA subir para o GitHub!)
+# Credenciais pessoais, cookies e segredos (NUNCA subir para o GitHub!)
 spotify_credenciais.json
+*cookies*.txt
+*cookies*.json
 *.env
 .env
 

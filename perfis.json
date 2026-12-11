@@ -10,7 +10,13 @@
     "embutir_capa_e_metadados": true,
     "idiomas_legendas": ["pt", "pt-BR", "en"],
     "pasta_spotify": "downloads/Spotify",
-    "spotify_pular_ja_baixadas": true
+    "spotify_pular_ja_baixadas": true,
+    "pastas_plataformas": {
+      "twitch": "downloads/Twitch",
+      "kick": "downloads/Kick",
+      "tiktok": "downloads/TikTok",
+      "instagram": "downloads/Instagram"
+    }
   },
   "perfis_download": [
     {

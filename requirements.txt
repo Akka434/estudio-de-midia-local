@@ -1,4 +1,6 @@
 yt-dlp[default]
+curl-cffi
+gallery-dl
 customtkinter
 pillow
 mutagen

@@ -17,6 +17,18 @@ from PIL import Image
 
 from .converter import ConversionResult, convert_file, probe_media
 from .downloader import VideoInfo, download_media, fetch_video_info
+from .social import (
+    PLATFORM_META,
+    SocialDownloadResult,
+    SocialInfo,
+    clear_local_cookies,
+    detect_platform,
+    download_social_media,
+    fetch_social_info,
+    get_local_cookies_path,
+    get_platform_output_dir,
+    import_cookies_file,
+)
 from .spotify import (
     SpotifyCollectionInfo,
     SpotifyDownloadResult,
@@ -107,7 +119,20 @@ class MediaStudioApp(ctk.CTk):
             "WAV (Sem compressão)": ("wav", "0"),
         }
 
-        # Estado da Aba 3 (Conversor)
+        # Estado da Aba 3 (Redes & Lives: Twitch, Kick, TikTok, Instagram)
+        self.current_social_info: SocialInfo | None = None
+        self.soc_cancel_event = threading.Event()
+        self.soc_running = False
+        self.soc_is_live_active = False
+        self.soc_thumb_ctk_image: ctk.CTkImage | None = None
+        self.soc_modes: dict[str, str] = {
+            "Melhor qualidade (MP4 — sem marca d'água no TikTok / fotos originais no IG)": "best_mp4",
+            "Full HD 1080p (MP4)": "1080p",
+            "HD 720p (MP4)": "720p",
+            "Apenas Áudio — MP3 (320 kbps)": "audio_mp3",
+        }
+
+        # Estado da Aba 4 (Conversor)
         self.selected_files: list[Path] = []
         self.conv_profile_map: dict[str, dict[str, Any]] = {
             p["nome"]: p for p in self.convert_profiles
@@ -161,10 +186,12 @@ class MediaStudioApp(ctk.CTk):
         self.tabs.grid(row=1, column=0, sticky="nsew", padx=20, pady=(0, 18))
 
         self.tab_dl = self.tabs.add("Downloader YouTube")
+        self.tab_soc = self.tabs.add("Redes & Lives")
         self.tab_sp = self.tabs.add("Spotify (Músicas & Playlists)")
         self.tab_conv = self.tabs.add("Conversor Universal")
 
         self._build_downloader_tab()
+        self._build_social_tab()
         self._build_spotify_tab()
         self._build_converter_tab()
 
@@ -610,7 +637,479 @@ class MediaStudioApp(ctk.CTk):
                 messagebox.showerror("Erro no download", result.message)
 
     # ------------------------------------------------------------------
-    # ABA 2: Spotify (Músicas, Álbuns & Playlists sem limite de 100)
+    # ABA 2: Redes & Lives (Twitch, Kick, TikTok e Instagram)
+    # ------------------------------------------------------------------
+    def _build_social_tab(self) -> None:
+        tab = self.tab_soc
+        tab.grid_columnconfigure(0, weight=1)
+
+        # Linha 0: Selo da plataforma detectada + controle opcional de cookies.txt (100% local)
+        top_bar = ctk.CTkFrame(tab, corner_radius=10)
+        top_bar.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 6))
+        top_bar.grid_columnconfigure(1, weight=1)
+
+        self.soc_platform_badge = ctk.CTkLabel(
+            top_bar,
+            text="  Twitch • Kick • TikTok • Instagram  ",
+            fg_color="#3b4252",
+            corner_radius=8,
+            font=ctk.CTkFont(size=12, weight="bold"),
+        )
+        self.soc_platform_badge.grid(row=0, column=0, sticky="w", padx=(12, 10), pady=8)
+
+        self.soc_cookies_lbl = ctk.CTkLabel(
+            top_bar,
+            text="",
+            font=ctk.CTkFont(size=11),
+            justify="right",
+        )
+        self.soc_cookies_lbl.grid(row=0, column=1, sticky="e", padx=(0, 8), pady=8)
+
+        ctk.CTkButton(
+            top_bar,
+            text="Carregar cookies.txt",
+            height=28,
+            width=140,
+            fg_color="#3b4252",
+            hover_color="#4c566a",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._on_load_cookies,
+        ).grid(row=0, column=2, padx=(0, 6), pady=8)
+
+        self.btn_soc_clear_cookies = ctk.CTkButton(
+            top_bar,
+            text="Limpar",
+            height=28,
+            width=64,
+            fg_color="#4c3338",
+            hover_color="#6b444c",
+            font=ctk.CTkFont(size=11),
+            command=self._on_clear_cookies,
+        )
+        self.btn_soc_clear_cookies.grid(row=0, column=3, padx=(0, 12), pady=8)
+        self._refresh_cookies_status()
+
+        # Linha 1: Campo de link + botões
+        url_frame = ctk.CTkFrame(tab, fg_color="transparent")
+        url_frame.grid(row=1, column=0, sticky="ew", padx=12, pady=(6, 6))
+        url_frame.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            url_frame,
+            text="Link de vídeo, live, clipe, carrossel ou story (Twitch, Kick, TikTok ou Instagram):",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 6))
+
+        self.soc_url_entry = ctk.CTkEntry(
+            url_frame,
+            placeholder_text="Cole aqui (ex: twitch.tv/..., kick.com/..., tiktok.com/..., instagram.com/...)",
+            height=38,
+        )
+        self.soc_url_entry.grid(row=1, column=0, sticky="ew", padx=(0, 8))
+        self.soc_url_entry.bind("<KeyRelease>", lambda _e: self._update_social_platform_badge())
+
+        ctk.CTkButton(
+            url_frame,
+            text="Colar",
+            width=80,
+            height=38,
+            fg_color="#3b4252",
+            hover_color="#4c566a",
+            command=self._paste_social_url,
+        ).grid(row=1, column=1, padx=(0, 8))
+
+        self.btn_soc_fetch = ctk.CTkButton(
+            url_frame,
+            text="Buscar Informações",
+            width=160,
+            height=38,
+            command=self._on_fetch_social,
+        )
+        self.btn_soc_fetch.grid(row=1, column=2)
+
+        # Linha 2: Cartão de informações
+        info_card = ctk.CTkFrame(tab, corner_radius=10)
+        info_card.grid(row=2, column=0, sticky="ew", padx=12, pady=8)
+        info_card.grid_columnconfigure(1, weight=1)
+
+        self.soc_thumb_label = ctk.CTkLabel(
+            info_card,
+            text="Redes & Lives",
+            width=190,
+            height=112,
+            fg_color="#1b1e24",
+            corner_radius=8,
+            text_color="#888f9a",
+        )
+        self.soc_thumb_label.grid(row=0, column=0, rowspan=3, padx=12, pady=12)
+
+        self.soc_title_lbl = ctk.CTkLabel(
+            info_card,
+            text="Cole um link da Twitch, Kick, TikTok ou Instagram para começar.",
+            font=ctk.CTkFont(size=15, weight="bold"),
+            justify="left",
+            wraplength=580,
+        )
+        self.soc_title_lbl.grid(row=0, column=1, sticky="nw", padx=(4, 12), pady=(14, 4))
+
+        self.soc_meta_lbl = ctk.CTkLabel(
+            info_card,
+            text="Plataforma: detecção automática  •  Destino: downloads/<Plataforma>/",
+            font=ctk.CTkFont(size=12),
+            text_color="#a3acb9",
+            justify="left",
+        )
+        self.soc_meta_lbl.grid(row=1, column=1, sticky="nw", padx=(4, 12), pady=2)
+
+        self.soc_hint_lbl = ctk.CTkLabel(
+            info_card,
+            text="Suporta VODs, Clipes e Lives ao vivo (Twitch/Kick), TikTok sem marca d'água e Fotos/Carrosséis/Reels/Stories (Instagram).",
+            font=ctk.CTkFont(size=12),
+            text_color="#88c0d0",
+            justify="left",
+            wraplength=580,
+        )
+        self.soc_hint_lbl.grid(row=2, column=1, sticky="nw", padx=(4, 12), pady=(2, 12))
+
+        # Linha 3: Seletor de qualidade / formato
+        opts_frame = ctk.CTkFrame(tab, corner_radius=10)
+        opts_frame.grid(row=3, column=0, sticky="ew", padx=12, pady=8)
+        opts_frame.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            opts_frame,
+            text="Qualidade / Formato:",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=12)
+
+        mode_names = list(self.soc_modes.keys())
+        self.soc_mode_var = ctk.StringVar(value=mode_names[0])
+        ctk.CTkOptionMenu(
+            opts_frame,
+            variable=self.soc_mode_var,
+            values=mode_names,
+            height=34,
+        ).grid(row=0, column=1, sticky="ew", padx=(0, 12), pady=12)
+
+        # Linha 4: Barra de progresso e status
+        prog_frame = ctk.CTkFrame(tab, fg_color="transparent")
+        prog_frame.grid(row=4, column=0, sticky="ew", padx=12, pady=(8, 6))
+        prog_frame.grid_columnconfigure(0, weight=1)
+
+        self.soc_progress = ctk.CTkProgressBar(prog_frame, height=16)
+        self.soc_progress.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        self.soc_progress.set(0)
+
+        self.soc_status_lbl = ctk.CTkLabel(
+            prog_frame,
+            text="Pronto. Cada plataforma salva automaticamente na sua pasta em downloads/.",
+            font=ctk.CTkFont(size=12),
+            text_color="#c0c6d0",
+        )
+        self.soc_status_lbl.grid(row=1, column=0, sticky="w")
+
+        # Linha 5: Botões de ação
+        actions = ctk.CTkFrame(tab, fg_color="transparent")
+        actions.grid(row=5, column=0, sticky="ew", padx=12, pady=(8, 12))
+
+        self.btn_soc_download = ctk.CTkButton(
+            actions,
+            text="Baixar Agora",
+            height=42,
+            width=180,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            fg_color="#238636",
+            hover_color="#2ea043",
+            command=self._on_start_social_download,
+        )
+        self.btn_soc_download.pack(side="left", padx=(0, 10))
+
+        self.btn_soc_cancel = ctk.CTkButton(
+            actions,
+            text="Cancelar",
+            height=42,
+            width=110,
+            fg_color="#a12b2b",
+            hover_color="#c0392b",
+            state="disabled",
+            command=self._on_cancel_social,
+        )
+        self.btn_soc_cancel.pack(side="left", padx=(0, 10))
+
+        ctk.CTkButton(
+            actions,
+            text="Abrir pasta da plataforma",
+            height=42,
+            fg_color="#3b4252",
+            hover_color="#4c566a",
+            command=self._open_current_social_folder,
+        ).pack(side="right")
+
+    def _refresh_cookies_status(self) -> None:
+        ck = get_local_cookies_path()
+        if ck is not None:
+            self.soc_cookies_lbl.configure(
+                text="cookies.txt ativo (100% local)",
+                text_color="#4ade80",
+            )
+            self.btn_soc_clear_cookies.configure(state="normal")
+        else:
+            self.soc_cookies_lbl.configure(
+                text="cookies.txt: opcional (para Stories/IG privado)",
+                text_color="#a3acb9",
+            )
+            self.btn_soc_clear_cookies.configure(state="disabled")
+
+    def _on_load_cookies(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Selecione seu arquivo cookies.txt (formato Netscape, uso 100% local)",
+            filetypes=[("Arquivo de Cookies (*.txt)", "*.txt"), ("Todos os arquivos", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            import_cookies_file(Path(path))
+            self._refresh_cookies_status()
+            messagebox.showinfo(
+                "cookies.txt carregado",
+                "Arquivo cookies.txt salvo apenas localmente neste computador.\n"
+                "Agora você já pode baixar Stories e posts autenticados do Instagram.",
+            )
+        except Exception as exc:
+            messagebox.showerror("Erro ao carregar cookies.txt", str(exc))
+
+    def _on_clear_cookies(self) -> None:
+        clear_local_cookies()
+        self._refresh_cookies_status()
+        self.soc_status_lbl.configure(text="Arquivo cookies.txt local removido.")
+
+    def _update_social_platform_badge(self) -> None:
+        plat = detect_platform(self.soc_url_entry.get())
+        if plat and plat in PLATFORM_META:
+            meta = PLATFORM_META[plat]
+            txt_color = "#0b1410" if plat == "kick" else "#ffffff"
+            self.soc_platform_badge.configure(
+                text=f"  {meta['label']} detectado  ",
+                fg_color=meta["color"],
+                text_color=txt_color,
+            )
+        else:
+            self.soc_platform_badge.configure(
+                text="  Twitch • Kick • TikTok • Instagram  ",
+                fg_color="#3b4252",
+                text_color="#e5e7eb",
+            )
+
+    def _paste_social_url(self) -> None:
+        try:
+            text = self.clipboard_get().strip()
+            if text:
+                self.soc_url_entry.delete(0, "end")
+                self.soc_url_entry.insert(0, text)
+                self._update_social_platform_badge()
+        except Exception:
+            pass
+
+    def _open_current_social_folder(self) -> None:
+        plat = detect_platform(self.soc_url_entry.get())
+        if plat:
+            open_folder(get_platform_output_dir(plat))
+        else:
+            open_folder(self.downloads_dir)
+
+    def _on_fetch_social(self) -> None:
+        url = self.soc_url_entry.get().strip()
+        if not url:
+            messagebox.showwarning("Aviso", "Cole um link da Twitch, Kick, TikTok ou Instagram.")
+            return
+        self._update_social_platform_badge()
+        self.btn_soc_fetch.configure(state="disabled", text="Buscando...")
+        self.soc_status_lbl.configure(text="Consultando informações da mídia...")
+
+        def _worker() -> None:
+            try:
+                info = fetch_social_info(url)
+                pil_img = None
+                if info.thumbnail_url:
+                    try:
+                        req = urllib.request.Request(
+                            info.thumbnail_url,
+                            headers={"User-Agent": "Mozilla/5.0"},
+                        )
+                        with urllib.request.urlopen(req, timeout=10) as resp:
+                            raw = resp.read()
+                        pil_img = Image.open(io.BytesIO(raw)).convert("RGB")
+                        pil_img.thumbnail((190, 112))
+                    except Exception:
+                        pil_img = None
+                self.after(0, lambda: self._apply_social_info(info, pil_img))
+            except Exception as exc:
+                msg = str(exc)
+                self.after(0, lambda: self._on_fetch_social_error(msg))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _apply_social_info(self, info: SocialInfo, pil_img: Image.Image | None) -> None:
+        self.current_social_info = info
+        self.btn_soc_fetch.configure(state="normal", text="Buscar Informações")
+        self._update_social_platform_badge()
+
+        self.soc_title_lbl.configure(text=info.title)
+        if info.is_live:
+            self.soc_meta_lbl.configure(
+                text=f"AO VIVO AGORA ({info.platform_label})  •  Canal: {info.uploader or '--'}",
+                text_color="#f87171",
+            )
+            self.soc_hint_lbl.configure(
+                text="Live em andamento detectada! Clique em 'Gravar Live' e use 'Parar e Salvar Live' quando quiser encerrar.",
+                text_color="#fbbf24",
+            )
+            self.btn_soc_download.configure(text="Gravar Live")
+        else:
+            dur = f"  •  Duração: {format_duration(info.duration)}" if info.duration else ""
+            uploader = f"  •  Autor: {info.uploader}" if info.uploader else ""
+            self.soc_meta_lbl.configure(
+                text=f"{info.platform_label} ({info.content_type}){uploader}{dur}",
+                text_color="#a3acb9",
+            )
+            if info.needs_cookies_hint:
+                self.soc_hint_lbl.configure(
+                    text="Atenção: Stories do Instagram normalmente exigem login. Clique em 'Carregar cookies.txt' acima antes de baixar.",
+                    text_color="#fbbf24",
+                )
+            elif info.available_heights:
+                res_txt = ", ".join(f"{h}p" for h in info.available_heights[:6])
+                self.soc_hint_lbl.configure(
+                    text=f"Resoluções detectadas: {res_txt}  •  Destino: downloads/{info.platform_label}/",
+                    text_color="#88c0d0",
+                )
+            else:
+                self.soc_hint_lbl.configure(
+                    text=f"Pronto para baixar! Destino: downloads/{info.platform_label}/",
+                    text_color="#4ade80",
+                )
+            self.btn_soc_download.configure(text="Baixar Agora")
+
+        if pil_img is not None:
+            self.soc_thumb_ctk_image = ctk.CTkImage(
+                light_image=pil_img, dark_image=pil_img, size=pil_img.size
+            )
+            self.soc_thumb_label.configure(image=self.soc_thumb_ctk_image, text="")
+        else:
+            self.soc_thumb_label.configure(image=None, text=info.platform_label)
+
+        self.soc_status_lbl.configure(text="Informações carregadas! Clique no botão verde para iniciar.")
+
+    def _on_fetch_social_error(self, msg: str) -> None:
+        self.btn_soc_fetch.configure(state="normal", text="Buscar Informações")
+        self.soc_status_lbl.configure(text=f"Erro ao consultar: {msg}")
+        messagebox.showerror("Erro ao consultar mídia", msg)
+
+    def _on_start_social_download(self) -> None:
+        if self.soc_running:
+            return
+        url = self.soc_url_entry.get().strip()
+        if not url:
+            messagebox.showwarning("Aviso", "Cole um link da Twitch, Kick, TikTok ou Instagram.")
+            return
+        self._update_social_platform_badge()
+
+        mode = self.soc_modes.get(self.soc_mode_var.get(), "best_mp4")
+        self.soc_running = True
+        self.soc_is_live_active = bool(
+            self.current_social_info
+            and self.current_social_info.url == url
+            and self.current_social_info.is_live
+        )
+        self.soc_cancel_event.clear()
+        self.btn_soc_download.configure(state="disabled")
+        self.btn_soc_fetch.configure(state="disabled")
+
+        if self.soc_is_live_active:
+            self.btn_soc_cancel.configure(
+                state="normal",
+                text="Parar e Salvar Live",
+                width=165,
+                fg_color="#d97706",
+                hover_color="#b45309",
+            )
+        else:
+            self.btn_soc_cancel.configure(
+                state="normal",
+                text="Cancelar",
+                width=110,
+                fg_color="#a12b2b",
+                hover_color="#c0392b",
+            )
+
+        self.soc_progress.set(0)
+        self.soc_status_lbl.configure(
+            text="Conectando à live..." if self.soc_is_live_active else "Preparando download..."
+        )
+
+        def _on_progress(percent: float, status_text: str) -> None:
+            self.after(0, lambda: self._update_soc_progress(percent, status_text))
+
+        def _worker() -> None:
+            result = download_social_media(
+                url,
+                mode=mode,
+                progress_callback=_on_progress,
+                cancel_event=self.soc_cancel_event,
+            )
+            self.after(0, lambda: self._on_social_finished(result))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _update_soc_progress(self, percent: float, text: str) -> None:
+        if text.startswith("AO VIVO") and not self.soc_is_live_active:
+            self.soc_is_live_active = True
+            self.btn_soc_cancel.configure(
+                text="Parar e Salvar Live",
+                width=165,
+                fg_color="#d97706",
+                hover_color="#b45309",
+            )
+        self.soc_progress.set(max(0.0, min(1.0, percent / 100.0)))
+        self.soc_status_lbl.configure(text=text)
+
+    def _on_cancel_social(self) -> None:
+        if self.soc_running:
+            self.soc_cancel_event.set()
+            if self.soc_is_live_active:
+                self.soc_status_lbl.configure(text="Finalizando e salvando a live...")
+            else:
+                self.soc_status_lbl.configure(text="Cancelando download...")
+
+    def _on_social_finished(self, result: SocialDownloadResult) -> None:
+        self.soc_running = False
+        self.soc_is_live_active = False
+        self.btn_soc_download.configure(state="normal")
+        self.btn_soc_fetch.configure(state="normal")
+        self.btn_soc_cancel.configure(
+            state="disabled",
+            text="Cancelar",
+            width=110,
+            fg_color="#a12b2b",
+            hover_color="#c0392b",
+        )
+
+        if result.success:
+            self.soc_progress.set(1.0)
+            dest = result.output_dir or self.downloads_dir
+            self.soc_status_lbl.configure(text=result.message)
+            messagebox.showinfo(
+                "Download concluído",
+                f"{result.message}\n\nSalvo em: {dest}",
+            )
+        else:
+            self.soc_progress.set(0)
+            self.soc_status_lbl.configure(text=result.message)
+            if "cancelado" not in result.message.lower():
+                messagebox.showerror("Não foi possível concluir", result.message)
+
+    # ------------------------------------------------------------------
+    # ABA 3: Spotify (Músicas, Álbuns & Playlists sem limite de 100)
     # ------------------------------------------------------------------
     def _build_spotify_tab(self) -> None:
         tab = self.tab_sp

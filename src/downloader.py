@@ -137,18 +137,20 @@ def fetch_video_info(url: str) -> VideoInfo:
     )
 
 
-def _record_live_now(
+def record_live_stream(
     info: dict[str, Any],
     profile: dict[str, Any],
     output_dir: Path,
     ffmpeg_path: str,
     progress_callback: ProgressCallback | None,
     cancel_event: threading.Event | None,
+    *,
+    live_tag: str = "LIVE",
 ) -> DownloadResult:
-    """Grava uma live em andamento a partir do momento atual com progresso real e parada limpa."""
+    """Grava uma live em andamento (YouTube, Twitch ou Kick) com progresso real e parada limpa."""
     tipo = profile.get("tipo", "video")
-    title = _sanitize_title(info.get("title") or "Live_YouTube")
-    vid_id = info.get("id") or "live"
+    title = _sanitize_title(info.get("title") or info.get("uploader") or "Live")
+    vid_id = _sanitize_title(str(info.get("id") or "live"), max_len=32)
 
     req = info.get("requested_formats") or [info]
     stream_urls = [f for f in req if f and f.get("url")]
@@ -164,7 +166,7 @@ def _record_live_now(
     else:
         ext = profile.get("container_saida", "mp4").lower()
 
-    output_path = get_unique_output_path(output_dir, f"{title} [LIVE {vid_id}]", ext)
+    output_path = get_unique_output_path(output_dir, f"{title} [{live_tag} {vid_id}]", ext)
 
     cmd: list[str] = [
         ffmpeg_path,
@@ -176,9 +178,15 @@ def _record_live_now(
     ]
 
     for f in stream_urls:
-        headers = f.get("http_headers") or {}
+        headers = f.get("http_headers") or info.get("http_headers") or {}
         if headers.get("User-Agent"):
             cmd += ["-user_agent", str(headers["User-Agent"])]
+        extra_hdrs = []
+        for hk in ("Referer", "Origin"):
+            if headers.get(hk):
+                extra_hdrs.append(f"{hk}: {headers[hk]}")
+        if extra_hdrs:
+            cmd += ["-headers", "\r\n".join(extra_hdrs) + "\r\n"]
         cmd += ["-i", str(f["url"])]
 
     if tipo == "audio":
@@ -206,7 +214,7 @@ def _record_live_now(
             ]
 
     cmd.append(str(output_path))
-    logger.info("Iniciando gravação ao vivo em %s", output_path.name)
+    logger.info("Iniciando gravação ao vivo (%s) em %s", live_tag, output_path.name)
 
     if progress_callback:
         progress_callback(15.0, "AO VIVO • Conectando ao stream da live...")
@@ -302,6 +310,9 @@ def _record_live_now(
         files=[],
         message=f"Não foi possível gravar a live: {err or 'stream encerrado sem dados'}",
     )
+
+
+_record_live_now = record_live_stream
 
 
 def download_media(
