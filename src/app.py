@@ -92,6 +92,7 @@ class MediaStudioApp(ctk.CTk):
         self.dl_option_map: dict[str, tuple[dict[str, Any], int | None]] = {}
         self.dl_cancel_event = threading.Event()
         self.dl_running = False
+        self.dl_is_live_active = False
         self.thumb_ctk_image: ctk.CTkImage | None = None
 
         # Estado da Aba 2 (Spotify)
@@ -301,7 +302,15 @@ class MediaStudioApp(ctk.CTk):
             text="Acelerar com aria2 (opcional)",
             variable=self.var_aria2,
             state=aria2_state,
-        ).pack(side="left")
+        ).pack(side="left", padx=(0, 20))
+
+        self.var_live_from_start = ctk.BooleanVar(value=False)
+        self.chk_live_dvr = ctk.CTkCheckBox(
+            checks_frame,
+            text="Baixar live desde o início (DVR)",
+            variable=self.var_live_from_start,
+        )
+        self.chk_live_dvr.pack(side="left")
 
         # Linha 3: Barra de progresso e status
         prog_frame = ctk.CTkFrame(tab, fg_color="transparent")
@@ -434,22 +443,40 @@ class MediaStudioApp(ctk.CTk):
         self.info_title_lbl.configure(text=info.title)
         if info.is_playlist and info.playlist_count > 0:
             self.info_meta_lbl.configure(
-                text=f"Playlist com {info.playlist_count} vídeo(s)  •  Canal: {info.uploader or '--'}"
+                text=f"Playlist com {info.playlist_count} vídeo(s)  •  Canal: {info.uploader or '--'}",
+                text_color="#a3acb9",
             )
             self.var_playlist.set(True)
             self.info_res_lbl.configure(
                 text="Escolha um perfil abaixo para baixar todos os itens da playlist."
             )
+            self.btn_download.configure(text="Baixar Agora")
+        elif info.is_live:
+            self.info_meta_lbl.configure(
+                text=f"AO VIVO AGORA  •  Canal: {info.uploader or '--'}",
+                text_color="#f87171",
+            )
+            res_txt = (
+                ", ".join(f"{h}p" for h in info.available_heights[:8])
+                if info.available_heights
+                else "melhor disponível"
+            )
+            self.info_res_lbl.configure(
+                text=f"Resoluções ao vivo: {res_txt}  •  Você pode gravar a partir de agora ou marcar 'desde o início (DVR)'"
+            )
+            self.btn_download.configure(text="Gravar Live")
         else:
             dur = format_duration(info.duration)
             self.info_meta_lbl.configure(
-                text=f"Duração: {dur}  •  Canal: {info.uploader or '--'}"
+                text=f"Duração: {dur}  •  Canal: {info.uploader or '--'}",
+                text_color="#a3acb9",
             )
             if info.available_heights:
                 res_txt = ", ".join(f"{h}p" for h in info.available_heights[:8])
                 self.info_res_lbl.configure(text=f"Resoluções disponíveis: {res_txt}")
             else:
                 self.info_res_lbl.configure(text="Resoluções: melhor qualidade disponível")
+            self.btn_download.configure(text="Baixar Agora")
 
         if pil_img is not None:
             self.thumb_ctk_image = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=pil_img.size)
@@ -458,7 +485,14 @@ class MediaStudioApp(ctk.CTk):
             self.thumb_label.configure(image=None, text="Sem miniatura")
 
         self._refresh_download_options(info.available_heights)
-        self.dl_status_lbl.configure(text="Informações carregadas! Escolha a qualidade e clique em Baixar Agora.")
+        if info.is_live:
+            self.dl_status_lbl.configure(
+                text="Live detectada! Clique em 'Gravar Live' e, quando quiser terminar, clique em 'Parar e Salvar Live'."
+            )
+        else:
+            self.dl_status_lbl.configure(
+                text="Informações carregadas! Escolha a qualidade e clique em Baixar Agora."
+            )
 
     def _on_fetch_error(self, msg: str) -> None:
         self.btn_fetch.configure(state="normal", text="Buscar Informações")
@@ -479,12 +513,34 @@ class MediaStudioApp(ctk.CTk):
         )
 
         self.dl_running = True
+        self.dl_is_live_active = bool(
+            self.current_video_info
+            and self.current_video_info.url == url
+            and self.current_video_info.is_live
+        )
         self.dl_cancel_event.clear()
         self.btn_download.configure(state="disabled")
         self.btn_fetch.configure(state="disabled")
-        self.btn_dl_cancel.configure(state="normal")
+        if self.dl_is_live_active:
+            self.btn_dl_cancel.configure(
+                state="normal",
+                text="Parar e Salvar Live",
+                width=165,
+                fg_color="#d97706",
+                hover_color="#b45309",
+            )
+        else:
+            self.btn_dl_cancel.configure(
+                state="normal",
+                text="Cancelar",
+                width=110,
+                fg_color="#a12b2b",
+                hover_color="#c0392b",
+            )
         self.dl_progress.set(0)
-        self.dl_status_lbl.configure(text="Preparando download...")
+        self.dl_status_lbl.configure(
+            text="Conectando à live ao vivo..." if self.dl_is_live_active else "Preparando download..."
+        )
 
         def _on_progress(percent: float, status_text: str) -> None:
             self.after(0, lambda: self._update_dl_progress(percent, status_text))
@@ -498,6 +554,7 @@ class MediaStudioApp(ctk.CTk):
                 download_subtitles=self.var_subtitles.get(),
                 download_playlist=self.var_playlist.get(),
                 use_aria2=self.var_aria2.get(),
+                live_from_start=self.var_live_from_start.get(),
                 progress_callback=_on_progress,
                 cancel_event=self.dl_cancel_event,
             )
@@ -506,19 +563,37 @@ class MediaStudioApp(ctk.CTk):
         threading.Thread(target=_worker, daemon=True).start()
 
     def _update_dl_progress(self, percent: float, text: str) -> None:
+        if text.startswith("AO VIVO") and not self.dl_is_live_active:
+            self.dl_is_live_active = True
+            self.btn_dl_cancel.configure(
+                text="Parar e Salvar Live",
+                width=165,
+                fg_color="#d97706",
+                hover_color="#b45309",
+            )
         self.dl_progress.set(max(0.0, min(1.0, percent / 100.0)))
         self.dl_status_lbl.configure(text=text)
 
     def _on_cancel_download(self) -> None:
         if self.dl_running:
             self.dl_cancel_event.set()
-            self.dl_status_lbl.configure(text="Cancelando download...")
+            if self.dl_is_live_active:
+                self.dl_status_lbl.configure(text="Parando gravação e salvando a live...")
+            else:
+                self.dl_status_lbl.configure(text="Cancelando download...")
 
     def _on_download_finished(self, result: Any) -> None:
         self.dl_running = False
+        self.dl_is_live_active = False
         self.btn_download.configure(state="normal")
         self.btn_fetch.configure(state="normal")
-        self.btn_dl_cancel.configure(state="disabled")
+        self.btn_dl_cancel.configure(
+            state="disabled",
+            text="Cancelar",
+            width=110,
+            fg_color="#a12b2b",
+            hover_color="#c0392b",
+        )
 
         if result.success:
             self.dl_progress.set(1.0)

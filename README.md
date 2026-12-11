@@ -3,7 +3,7 @@
 Aplicativo desktop 100% local e gratuito para Windows, construído em Python com interface moderna em tema escuro (`CustomTkinter`), que reúne três ferramentas em um só lugar:
 
 1. **Downloader YouTube (`yt-dlp` + `FFmpeg` + `Deno`):**
-   - Baixa vídeos em 720p, 1080p, 2K e 4K (com junção automática de vídeo + áudio), playlists inteiras, legendas embutidas e extração apenas de áudio (MP3 320 kbps, M4A, WAV) com capa e metadados.
+   - Baixa vídeos em 720p, 1080p, 2K e 4K (com junção automática de vídeo + áudio), **lives em andamento** (gravando a partir de agora ou desde o início via DVR, com progresso em tempo real e botão **Parar e Salvar Live** sem corromper o arquivo), playlists inteiras, legendas embutidas e extração apenas de áudio (MP3 320 kbps, M4A, WAV) com capa e metadados.
    - Suporte opcional ao acelerador `aria2c`.
 2. **Spotify — Músicas, Álbuns & Playlists (`API Oficial OAuth2` + `yt-dlp` + `mutagen`):**
    - Baixa músicas individuais, álbuns e playlists completas (incluindo playlists com **mais de 100 músicas** usando paginação oficial via OAuth2 ou importação de CSV).
